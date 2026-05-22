@@ -4,8 +4,8 @@ process SURVIVOR_FILTER {
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://blancojmskcc/survivor_filter_svtorm:2.0':
-        'blancojmskcc/survivor_filter_svtorm:2.0' }"
+        'docker://byingtem/survivor_filter_svtorm:7.2.0':
+        'byingtem/survivor_filter_svtorm:7.2.0' }"
 
     input:
     tuple val(meta), 
@@ -26,8 +26,9 @@ process SURVIVOR_FILTER {
     tuple val(meta), path("*_SURVOR_SV_FIL.sort.vcf.gz"), path("*_SURVOR_SV_FIL.sort.vcf.gz.tbi"), path("*_SURVOR_SV_FIL.tsv"), path("*_ANNOTE_SV_INN.tsv"), emit: filtered_all
     tuple val(meta), path("*_SURVOR_SV_FIL.sort.vcf.gz"), path("*_SURVOR_SV_FIL.sort.vcf.gz.tbi")                                                          , emit: filtered_vcf
     tuple val(meta), path("*_SURVOR_SV_FIL.tsv")                                                                                                           , emit: filtered_tsv
-    tuple val(meta), path("*_ANNOTE_SV_INN.tsv")                                                                                                           , emit: annote_input
+    tuple val(meta), path("*_ANNOTE_SV_INN.tsv")                                                                                                           , emit: annote
     path "versions.yml"                                                                                                                                    , emit: versions
+
 
     script:
     def prefix = task.ext.prefix ?: "${meta.patient}"
