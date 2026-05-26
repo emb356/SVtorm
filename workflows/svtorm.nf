@@ -155,7 +155,6 @@ workflow SVTORM {
             }
         }
         .set { ch_bam_pairs }
-    ch_bam_pairs_by_patient = ch_bam_pairs.map {meta, bam_t, bai_t, bam_n, bai_n -> tuple(meta.patient, meta, bam_t, bai_t, bam_n, bai_n) }
 
     //
     // MODULE: Run Delly Call
@@ -177,8 +176,6 @@ workflow SVTORM {
     // MODULE: Run Manta in Somatic Mode
     //
     MANTA(ch_bam_pairs, ch_targets_bed, ch_targets_bed_tbi, ch_fasta, ch_fai, [])
-    ch_multiqc_files  = ch_multiqc_files.mix(MANTA.out.metrics_tsv.collect{it[1]}.ifEmpty([]))
-    ch_multiqc_files  = ch_multiqc_files.mix(MANTA.out.metrics_txt.collect{it[1]}.ifEmpty([]))
     ch_versions = ch_versions.mix(MANTA.out.versions)
     ch_manta_vcf = MANTA.out.vcf
     ch_manta_vcf = ch_manta_vcf.map { meta, vcf -> tuple(meta.patient, meta, vcf) }
@@ -196,22 +193,22 @@ workflow SVTORM {
     //
     ch_vcf_merged = ch_delly_vcf
         .join(ch_gridss_vcf)
-        .join(ch_manta_vcf )
-        .join(ch_svaba_vcf )
+        .join(ch_manta_vcf)
+        .join(ch_svaba_vcf)
         .map { patient, meta_delly, delly_vcf, meta_gridss, gridss_vcf, meta_manta, manta_vcf, meta_svaba, svaba_vcf ->
             tuple(
-                meta_delly , 
-                meta_delly , delly_vcf ,
+                meta_delly, 
+                meta_delly,  delly_vcf,
                 meta_gridss, gridss_vcf,
-                meta_manta , manta_vcf ,
-                meta_svaba , svaba_vcf
+                meta_manta,  manta_vcf,
+                meta_svaba,  svaba_vcf
             )
         }
     
     //
     // MODULE: Run Survivor to merge Unfiltered VCFs
     //
-    SURVIVOR_MERGE(ch_vcf_merged, params.chromosomes, 1000, 2, 1, 1, 0, 250)
+    SURVIVOR_MERGE(ch_vcf_merged, params.chromosomes, 1000, 2, 1, 1, 0, 500)
     ch_versions = ch_versions.mix(SURVIVOR_MERGE.out.versions)
     ch_merged_bed = SURVIVOR_MERGE.out.bed
     ch_merged_vcf = SURVIVOR_MERGE.out.vcf
@@ -227,6 +224,7 @@ workflow SVTORM {
     //
     // Join interval lists with BAM pairs based on patient
     //
+    ch_bam_pairs_by_patient = ch_bam_pairs.map {meta, bam_t, bai_t, bam_n, bai_n -> tuple(meta.patient, meta, bam_t, bai_t, bam_n, bai_n) }
     ch_recall_input = ch_bam_pairs_by_patient
         .join(ch_merged_int_list)
         .map { patient, meta_b, bam_t, bai_t, bam_n, bai_n, meta_i, interval_list ->
@@ -258,24 +256,25 @@ workflow SVTORM {
     //
     ch_survivor_filter_input = ch_delly_vcf
         .join(ch_gridss_vcf)
-        .join(ch_manta_vcf )
+        .join(ch_manta_vcf)
         .join(ch_recall_vcf)
-        .join(ch_svaba_vcf )
+        .join(ch_svaba_vcf)
         .map { patient, meta_delly, delly_vcf, meta_gridss, gridss_vcf, meta_manta, manta_vcf, meta_recall, recall_vcf, meta_svaba, svaba_vcf ->
             tuple(
-                meta_delly , 
-                meta_delly , delly_vcf ,
+                meta_delly, 
+                meta_delly, delly_vcf,
                 meta_gridss, gridss_vcf,
-                meta_manta , manta_vcf ,
+                meta_manta, manta_vcf,
                 meta_recall, recall_vcf,
-                meta_svaba , svaba_vcf
+                meta_svaba, svaba_vcf
             )
         }
-    SURVIVOR_FILTER(ch_survivor_filter_input, 1000, 3, 1, 1, 0, 250, params.allowlist_bed)
+    SURVIVOR_FILTER(ch_survivor_filter_input, 1000, 3, 0, 0, 0, 900, params.allowlist_bed)
     ch_versions = ch_versions.mix(SURVIVOR_FILTER.out.versions)
     ch_filtered_all = SURVIVOR_FILTER.out.filtered_all
     ch_filtered_vcf = SURVIVOR_FILTER.out.filtered_vcf
     ch_filtered_tsv = SURVIVOR_FILTER.out.filtered_tsv
+    ch_filtered_annote = SURVIVOR_FILTER.out.annote
 
     //
     // MODULE: Run Survivor Stats
@@ -293,6 +292,9 @@ workflow SVTORM {
         }
     ch_filtered_tsv_for_crossv = ch_filtered_tsv
         .map { meta, tsv -> tuple(meta.patient, meta, tsv) }
+    ch_filtered_annote_for_crossv = ch_filtered_annote
+        .map { meta, annote -> tuple(meta.patient, meta, annote) }
+
     ch_crossv_input = ch_bam_pairs_for_crossv
         .join(ch_delly_vcf)
         .join(ch_gridss_vcf)
@@ -321,20 +323,33 @@ workflow SVTORM {
         .map { meta, tsv -> tuple(meta.patient, meta, tsv) }
     ch_crossv_annote_mapped = ch_crossv_annote
         .map { meta, annote -> tuple(meta.patient, meta, annote) }
-    ch_annotate_input_tsv = ch_crossv_tsv_mapped
-        .ifEmpty { ch_filtered_tsv_for_crossv }
-    ch_annotate_input_annote = ch_crossv_annote_mapped
-        .ifEmpty { ch_filtered_all.map { meta, vcf, vcf_tbi, tsv, annote_input -> tuple(meta.patient, meta, annote_input) } }
-    ch_annotate_input = ch_filtered_all
-        .map { meta, vcf, vcf_tbi, tsv, annote_input -> tuple(meta.patient, meta, vcf, vcf_tbi, annote_input) }
-        .join(ch_annotate_input_tsv)
+
+    ch_filtered_tsv_mapped = ch_filtered_tsv
+        .map { meta, tsv -> tuple(meta.patient, meta, tsv) }
+        .join(ch_crossv_tsv_mapped, by: [0,1], remainder: true)
+        .filter { patient, meta, tsv_sf, tsv_csv -> tsv_csv == null }
+        .map { patient, meta, tsv_sf, tsv_csv -> tuple(patient, meta, tsv_sf) }
+    ch_filtered_annote_mapped = ch_filtered_annote
+        .map { meta, annote -> tuple(meta.patient, meta, annote) }
+        .join(ch_crossv_annote_mapped, by: [0,1], remainder: true)
+        .filter { patient, meta, annote_sf, annote_csv -> annote_csv == null }
+        .map { patient, meta, annote_sf, annote_csv -> tuple(patient, meta, annote_sf) }
+
+    ch_annotate_input_tsv = ch_crossv_tsv_mapped.mix(ch_filtered_tsv_mapped)
+    ch_annotate_input_annote = ch_crossv_annote_mapped.mix(ch_filtered_annote_mapped)
+
+    ch_annotate_input = ch_annotate_input_tsv
         .join(ch_annotate_input_annote)
-        .map { patient, meta_f, vcf, vcf_tbi, annote_input_old, meta_t, tsv, meta_a, annote_input ->
-            tuple(meta_f, vcf, vcf_tbi, tsv, annote_input)
-        }
+        .map { patient, meta_t, tsv, meta_a, annote -> tuple(meta_t, tsv, annote) }
+
+
     IANNOTATESV(ch_annotate_input, params.genome)
     ch_versions = ch_versions.mix(IANNOTATESV.out.versions)
     ch_annotated_tsv = IANNOTATESV.out.tsv
+    ch_annotated_tsv
+        .collectFile( keepHeader: true, skip: 1, storeDir: "${params.outdir}" ) { meta, tsv -> 
+            [ 'Pool_AllAnnotatedSVs.txt', tsv ]
+        }
     ch_annotated_ann = IANNOTATESV.out.ann
     ch_annotated_tsv_with_svs = ch_annotated_tsv
         .filter { meta, tsv ->
