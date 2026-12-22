@@ -90,16 +90,12 @@ workflow SVTORM {
             if (bed_path) {
                 try {
                     def bed_file = file(bed_path.toString())
-                    if (!bed_file.exists()) {
-                        log.warn "WARNING: Bed file does not exist: ${bed_path}"
-                    }
                     [meta.patient, bed_file]
                 } catch (Exception e) {
                     log.warn "WARNING: Could not create file object from bed path: ${bed_path} - ${e.message}"
                     [meta.patient, null]
                 }
             } else {
-                log.warn "WARNING: No 'prior' field found in metadata for patient ${meta.patient}, sample ${meta.id}"
                 [meta.patient, null]
             }
         }
@@ -176,6 +172,8 @@ workflow SVTORM {
     // MODULE: Run Manta in Somatic Mode
     //
     MANTA(ch_bam_pairs, ch_targets_bed, ch_targets_bed_tbi, ch_fasta, ch_fai, [])
+    ch_multiqc_files  = ch_multiqc_files.mix(MANTA.out.metrics_tsv.collect{it[1]}.ifEmpty([]))
+    ch_multiqc_files  = ch_multiqc_files.mix(MANTA.out.metrics_txt.collect{it[1]}.ifEmpty([]))
     ch_versions = ch_versions.mix(MANTA.out.versions)
     ch_manta_vcf = MANTA.out.vcf
     ch_manta_vcf = ch_manta_vcf.map { meta, vcf -> tuple(meta.patient, meta, vcf) }
@@ -208,7 +206,7 @@ workflow SVTORM {
     //
     // MODULE: Run Survivor to merge Unfiltered VCFs
     //
-    SURVIVOR_MERGE(ch_vcf_merged, params.chromosomes, 1000, 2, 1, 1, 0, 500)
+    SURVIVOR_MERGE(ch_vcf_merged, params.chromosomes, 1000, 2, 1, 1, 0, params.sv_length_merge)
     ch_versions = ch_versions.mix(SURVIVOR_MERGE.out.versions)
     ch_merged_bed = SURVIVOR_MERGE.out.bed
     ch_merged_vcf = SURVIVOR_MERGE.out.vcf
@@ -262,14 +260,14 @@ workflow SVTORM {
         .map { patient, meta_delly, delly_vcf, meta_gridss, gridss_vcf, meta_manta, manta_vcf, meta_recall, recall_vcf, meta_svaba, svaba_vcf ->
             tuple(
                 meta_delly, 
-                meta_delly, delly_vcf,
+                meta_delly , delly_vcf,
                 meta_gridss, gridss_vcf,
-                meta_manta, manta_vcf,
+                meta_manta , manta_vcf,
                 meta_recall, recall_vcf,
-                meta_svaba, svaba_vcf
+                meta_svaba , svaba_vcf
             )
         }
-    SURVIVOR_FILTER(ch_survivor_filter_input, 1000, 3, 0, 0, 0, 900, params.allowlist_bed)
+    SURVIVOR_FILTER(ch_survivor_filter_input, 1000, 3, 0, 0, 0, params.sv_length_filter, params.allowlist_bed)
     ch_versions = ch_versions.mix(SURVIVOR_FILTER.out.versions)
     ch_filtered_all = SURVIVOR_FILTER.out.filtered_all
     ch_filtered_vcf = SURVIVOR_FILTER.out.filtered_vcf
