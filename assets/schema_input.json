@@ -41,7 +41,7 @@
                 "pattern": "^\\S+\\.bed$",
                 "errorMessage": "Prior-Calls BED file must be a .bed path without spaces"
             },
-            "tumour": {
+            "tumor": {
                 "type": "boolean",
                 "meta": ["tumour"],
                 "default": "true",
