@@ -4,8 +4,8 @@ process SURVIVOR_FILTER {
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://byingtem/survivor_filter_svtorm:7.2.0':
-        'byingtem/survivor_filter_svtorm:7.2.0' }"
+        'docker://byingtem/survivor_filter_svtorm:7.2.6':
+        'byingtem/survivor_filter_svtorm:7.2.6' }"
 
     input:
     tuple val(meta), 

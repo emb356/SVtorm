@@ -4,8 +4,8 @@ process CROSSV {
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://byingtem/crossv_svtorm:1.2.2':
-        'byingtem/crossv_svtorm:1.2.2' }"
+        'docker://byingtem/crossv_svtorm:1.2.6':
+        'byingtem/crossv_svtorm:1.2.6' }"
 
     input:
     tuple val(meta), path(tumour_bam)  , 
