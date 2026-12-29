@@ -116,41 +116,55 @@ workflow SVTORM {
     def control_normal_bam = file(params.normal_uncollapsed_bam)
     def control_normal_bai = file(params.normal_uncollapsed_bai)
 
-    ch_bam_with_pairedness
+    def parseSampleSuffix  = { patient, sampleId ->
+        def s = sampleId.toString()
+        def id = s.tokenize('-')[1]
+        def n = id.replaceAll(/\D/, '')
+        def patientSample = "${patient}_${n}"
+        return patientSample
+        throw new IllegalArgumentException("Cannot parse sample suffix from: ${sampleId}")
+    }
+
+    def chooseNormalForTumour = { tSuffix, normalEntries ->
+        def exact = normalEntries.find { it[0] == tSuffix }
+        if (exact) {
+            return exact[1]
+        }
+        def candidates = normalEntries.findAll { it[0] <= tSuffix }
+        if (candidates.isEmpty()) {
+            return null
+        }
+        return candidates.max { it[0] }[1]
+    }
+    ch_bam_pairs = ch_bam_with_pairedness
         .map { meta, bam, bai -> [meta.patient, meta, bam, bai] }
         .groupTuple(by: 0)
-        .map { patient, meta_list, bam_list, bai_list -> 
+        .map { patient, meta_list, bam_list, bai_list ->
             def samples = []
             meta_list.eachWithIndex { meta, i ->
                 samples << [meta, bam_list[i], bai_list[i]]
             }
+            def tumours = samples.findAll { it[0].tumour == true }
+            def normalEntries = samples
+                .findAll { it[0].tumour == false }
+                .collect { sample -> [parseSampleSuffix(sample[0].patient, sample[0].id), sample] }
+            def pairs = []
+            tumours.sort { parseSampleSuffix(it[0].patient, it[0].id) }.each { tumour ->
+                def meta_t  = tumour[0]
+                def tSuffix = parseSampleSuffix(meta_t.patient, meta_t.id)
+                def normal  = chooseNormalForTumour(tSuffix, normalEntries)
 
-            def tumour = samples.find { it[0].tumour == true  }
-            def normal = samples.find { it[0].tumour == false }
-
-            if (tumour && normal) {
-                return [tumour, normal]
-            } else if (tumour && tumour[0].matched == false) {
-                return [tumour, null]
-            } else {
-                return null
+                if (normal) {
+                    pairs << [meta_t, tumour[1], tumour[2], normal[1], normal[2]]
+                } else if (meta_t.matched == false) {
+                    pairs << [meta_t, tumour[1], tumour[2], control_normal_bam, control_normal_bai]
+                }
             }
+            pairs
         }
-        .filter { it != null }
-        .map { tumour, normal ->
-            def meta_t = tumour[0]
-            def bam_t  = tumour[1]
-            def bai_t  = tumour[2]
-
-            if (normal) {
-                def bam_n = normal[1]
-                def bai_n = normal[2]
-                return [meta_t, bam_t, bai_t, bam_n, bai_n]
-            } else {
-                return [meta_t, bam_t, bai_t, control_normal_bam, control_normal_bai]
-            }
-        }
-        .set { ch_bam_pairs }
+        .flatMap { it }
+    ch_bam_pairs_by_sample = ch_bam_pairs
+        .map { meta, bam_t, bai_t, bam_n, bai_n -> tuple(meta.id, meta, bam_t, bai_t, bam_n, bai_n) }
 
     //
     // MODULE: Run Delly Call
@@ -158,7 +172,7 @@ workflow SVTORM {
     DELLY(ch_bam_pairs, ch_fasta, ch_fai, params.exclude_bed)
     ch_versions = ch_versions.mix(DELLY.out.versions)
     ch_delly_vcf = DELLY.out.vcf
-    ch_delly_vcf = ch_delly_vcf.map { meta, vcf -> tuple(meta.patient, meta, vcf) }
+    ch_delly_vcf = ch_delly_vcf.map { meta, vcf -> tuple(meta.id, meta, vcf) }
 
     //
     // MODULE: Run Gridds (Extract overlapping fragments & calling)
@@ -166,7 +180,7 @@ workflow SVTORM {
     GRIDSS(ch_bam_pairs, ch_fai, ch_fasta, params.intervals, params.blocklist_bed, params.bwa, params.kraken2db)
     ch_versions = ch_versions.mix(GRIDSS.out.versions)
     ch_gridss_vcf = GRIDSS.out.vcf
-    ch_gridss_vcf = ch_gridss_vcf.map { meta, vcf -> tuple(meta.patient, meta, vcf) }
+    ch_gridss_vcf = ch_gridss_vcf.map { meta, vcf -> tuple(meta.id, meta, vcf) }
 
     //
     // MODULE: Run Manta in Somatic Mode
@@ -176,7 +190,7 @@ workflow SVTORM {
     ch_multiqc_files  = ch_multiqc_files.mix(MANTA.out.metrics_txt.collect{it[1]}.ifEmpty([]))
     ch_versions = ch_versions.mix(MANTA.out.versions)
     ch_manta_vcf = MANTA.out.vcf
-    ch_manta_vcf = ch_manta_vcf.map { meta, vcf -> tuple(meta.patient, meta, vcf) }
+    ch_manta_vcf = ch_manta_vcf.map { meta, vcf -> tuple(meta.id, meta, vcf) }
 
     //
     // MODULE: Run SvABA Note: version 1.2.0
@@ -184,16 +198,16 @@ workflow SVTORM {
     SVABA(ch_bam_pairs, ch_fasta, ch_fai, params.known_sites_tbi, params.known_sites, params.intervals, params.bwa)
     ch_versions = ch_versions.mix(SVABA.out.versions)
     ch_svaba_vcf = SVABA.out.vcf
-    ch_svaba_vcf = ch_svaba_vcf.map { meta, vcf -> tuple(meta.patient, meta, vcf) }
+    ch_svaba_vcf = ch_svaba_vcf.map { meta, vcf -> tuple(meta.id, meta, vcf) }
 
     //
-    // Combine the vcf by patient
+    // Combine the vcf by sample
     //
     ch_vcf_merged = ch_delly_vcf
         .join(ch_gridss_vcf)
         .join(ch_manta_vcf)
         .join(ch_svaba_vcf)
-        .map { patient, meta_delly, delly_vcf, meta_gridss, gridss_vcf, meta_manta, manta_vcf, meta_svaba, svaba_vcf ->
+        .map { sample_id, meta_delly, delly_vcf, meta_gridss, gridss_vcf, meta_manta, manta_vcf, meta_svaba, svaba_vcf ->
             tuple(
                 meta_delly, 
                 meta_delly,  delly_vcf,
@@ -217,15 +231,14 @@ workflow SVTORM {
     GATK4_BEDTOINTERVALLIST(ch_merged_bed, ch_dict)
     ch_versions = ch_versions.mix(GATK4_BEDTOINTERVALLIST.out.versions)
     ch_merged_int_list = GATK4_BEDTOINTERVALLIST.out.interval_list
-    ch_merged_int_list = ch_merged_int_list.map { meta, interval_list -> tuple(meta.patient, meta, interval_list) }
+    ch_merged_int_list = ch_merged_int_list.map { meta, interval_list -> tuple(meta.id, meta, interval_list) }
 
     //
-    // Join interval lists with BAM pairs based on patient
+    // Join interval lists with BAM pairs based by sample
     //
-    ch_bam_pairs_by_patient = ch_bam_pairs.map {meta, bam_t, bai_t, bam_n, bai_n -> tuple(meta.patient, meta, bam_t, bai_t, bam_n, bai_n) }
-    ch_recall_input = ch_bam_pairs_by_patient
+    ch_recall_input = ch_bam_pairs_by_sample
         .join(ch_merged_int_list)
-        .map { patient, meta_b, bam_t, bai_t, bam_n, bai_n, meta_i, interval_list ->
+        .map { sample_id, meta_b, bam_t, bai_t, bam_n, bai_n, meta_i, interval_list ->
             tuple(
                 meta_b, 
                 meta_b, bam_t, bai_t, 
@@ -247,7 +260,7 @@ workflow SVTORM {
     SVSOMF(ch_prefilter_vcf, ch_fasta, ch_fai, params.pon_directory)
     ch_versions = ch_versions.mix(SVSOMF.out.versions)
     ch_recall_vcf = SVSOMF.out.vcf
-    ch_recall_vcf = ch_recall_vcf.map { meta, vcf -> tuple(meta.patient, meta, vcf) }
+    ch_recall_vcf = ch_recall_vcf.map { meta, vcf -> tuple(meta.id, meta, vcf) }
 
     //
     // MODULE: Run Survivor to filter Unfiltered VCFs
@@ -257,7 +270,7 @@ workflow SVTORM {
         .join(ch_manta_vcf)
         .join(ch_recall_vcf)
         .join(ch_svaba_vcf)
-        .map { patient, meta_delly, delly_vcf, meta_gridss, gridss_vcf, meta_manta, manta_vcf, meta_recall, recall_vcf, meta_svaba, svaba_vcf ->
+        .map { sample_id, meta_delly, delly_vcf, meta_gridss, gridss_vcf, meta_manta, manta_vcf, meta_recall, recall_vcf, meta_svaba, svaba_vcf ->
             tuple(
                 meta_delly, 
                 meta_delly , delly_vcf,
@@ -284,30 +297,28 @@ workflow SVTORM {
     //
     // MODULE: Run CrosSV
     //
-    ch_bam_pairs_for_crossv = ch_bam_pairs
-        .map { meta, bam_t, bai_t, bam_n, bai_n -> 
-            tuple(meta.patient, meta, bam_t, bai_t, bam_n, bai_n) 
-        }
-    ch_filtered_tsv_for_crossv = ch_filtered_tsv
-        .map { meta, tsv -> tuple(meta.patient, meta, tsv) }
-    ch_filtered_annote_for_crossv = ch_filtered_annote
-        .map { meta, annote -> tuple(meta.patient, meta, annote) }
 
-    ch_crossv_input = ch_bam_pairs_for_crossv
-        .join(ch_delly_vcf)
-        .join(ch_gridss_vcf)
-        .join(ch_manta_vcf)
-        .join(ch_recall_vcf)
-        .join(ch_svaba_vcf)
-        .join(ch_filtered_tsv_for_crossv)
-        .join(ch_bed_files_checked)
-        .map { patient, meta_bam, bam_t, bai_t, bam_n, bai_n, 
-               meta_delly, delly_vcf, meta_gridss, gridss_vcf, 
-               meta_manta, manta_vcf, meta_recall, recall_vcf, 
-               meta_svaba, svaba_vcf, meta_tsv, tsv, bed_file -> 
-               [meta_bam, bam_t, bai_t, bam_n, bai_n, 
-                delly_vcf, gridss_vcf, manta_vcf, recall_vcf, svaba_vcf, tsv, bed_file]
+    ch_crossv_input = ch_bam_pairs
+        .map { meta, bam_t, bai_t, bam_n, bai_n ->
+            tuple(meta.patient, meta.id, meta, bam_t, bai_t, bam_n, bai_n)
         }
+        .combine(ch_bed_files_checked, by: 0)
+        .map { patient, sample_id, meta, bam_t, bai_t, bam_n, bai_n, bed_file ->
+            tuple(sample_id, meta, bam_t, bai_t, bam_n, bai_n, bed_file)
+        }
+        .join(ch_delly_vcf )
+        .join(ch_gridss_vcf)
+        .join(ch_manta_vcf )
+        .join(ch_recall_vcf)
+        .join(ch_svaba_vcf )
+        .join(ch_filtered_tsv.map { meta, tsv -> tuple(meta.id, meta, tsv) })
+        .map { sample_id, meta_bam, bam_t, bai_t, bam_n, bai_n, bed_file,
+               meta_delly, delly_vcf, meta_gridss, gridss_vcf, meta_manta, manta_vcf,
+               meta_recall, recall_vcf, meta_svaba, svaba_vcf, meta_tsv, tsv ->
+               tuple(meta_bam, bam_t, bai_t, bam_n, bai_n,
+                     delly_vcf, gridss_vcf, manta_vcf, recall_vcf, svaba_vcf, tsv, bed_file)
+        }
+
     CROSSV(ch_crossv_input)
     ch_versions = ch_versions.mix(CROSSV.out.versions)
     ch_crossv_tsv = CROSSV.out.tsv
@@ -317,29 +328,27 @@ workflow SVTORM {
     //
     // MODULE: Run iAnnotateSV 
     //
-    ch_crossv_tsv_mapped = ch_crossv_tsv
-        .map { meta, tsv -> tuple(meta.patient, meta, tsv) }
-    ch_crossv_annote_mapped = ch_crossv_annote
-        .map { meta, annote -> tuple(meta.patient, meta, annote) }
 
-    ch_filtered_tsv_mapped = ch_filtered_tsv
-        .map { meta, tsv -> tuple(meta.patient, meta, tsv) }
-        .join(ch_crossv_tsv_mapped, by: [0,1], remainder: true)
-        .filter { patient, meta, tsv_sf, tsv_csv -> tsv_csv == null }
-        .map { patient, meta, tsv_sf, tsv_csv -> tuple(patient, meta, tsv_sf) }
-    ch_filtered_annote_mapped = ch_filtered_annote
-        .map { meta, annote -> tuple(meta.patient, meta, annote) }
-        .join(ch_crossv_annote_mapped, by: [0,1], remainder: true)
-        .filter { patient, meta, annote_sf, annote_csv -> annote_csv == null }
-        .map { patient, meta, annote_sf, annote_csv -> tuple(patient, meta, annote_sf) }
-
-    ch_annotate_input_tsv = ch_crossv_tsv_mapped.mix(ch_filtered_tsv_mapped)
-    ch_annotate_input_annote = ch_crossv_annote_mapped.mix(ch_filtered_annote_mapped)
-
-    ch_annotate_input = ch_annotate_input_tsv
-        .join(ch_annotate_input_annote)
-        .map { patient, meta_t, tsv, meta_a, annote -> tuple(meta_t, tsv, annote) }
-
+    ch_prior_patients = ch_bed_files_checked
+        .map { patient, bed_file -> patient }
+        .toList()
+        .map { patients -> [patients] }
+    ch_annotate_survivor_tsv = ch_filtered_tsv
+        .combine(ch_prior_patients)
+        .filter { meta, tsv, prior_patients -> !prior_patients.contains(meta.patient) }
+        .map { meta, tsv, prior_patients -> tuple(meta.id, meta, tsv) }
+    ch_annotate_survivor_annote = ch_filtered_annote
+        .combine(ch_prior_patients)
+        .filter { meta, annote_input, prior_patients -> !prior_patients.contains(meta.patient) }
+        .map { meta, annote_input, prior_patients -> tuple(meta.id, annote_input) }
+    ch_annotate_input_survivor = ch_annotate_survivor_tsv
+        .join(ch_annotate_survivor_annote, by: 0)
+    ch_annotate_input_crossv = ch_crossv_tsv
+        .map { meta, tsv -> tuple(meta.id, meta, tsv) }
+        .join(ch_crossv_annote.map { meta, annote -> tuple(meta.id, annote) }, by: 0)
+    ch_annotate_input = ch_annotate_input_survivor
+        .mix(ch_annotate_input_crossv)
+        .map { sample_id, meta, tsv, annote_input -> tuple(meta, tsv, annote_input) }
 
     IANNOTATESV(ch_annotate_input, params.genome)
     ch_versions = ch_versions.mix(IANNOTATESV.out.versions)
@@ -355,23 +364,6 @@ workflow SVTORM {
         }
         .map { meta, tsv -> tuple(meta.patient, meta, tsv) }
 
-    //
-    // MODULE: Run DrawSV
-    //
-    ch_bam_pairs_by_patient = ch_bam_pairs.map {meta, bam_t, bai_t, bam_n, bai_n -> tuple(meta.patient, meta, bam_t, bai_t, bam_n, bai_n) }
-    ch_drawsv_input = ch_bam_pairs_by_patient
-        .join(ch_annotated_tsv_with_svs)
-        .map { patient, meta_b, bam_t, bai_t, bam_n, bai_n, meta_t, tsv ->
-            tuple(
-                meta_b, 
-                meta_b, bam_t, bai_t, 
-                meta_b, bam_n, bai_n, 
-                meta_t, tsv
-            )
-        }
-    DRAWSV(ch_drawsv_input, params.annotations, params.cytobands, params.drawsv_chr, params.protein_domains)
-    ch_versions = ch_versions.mix(DRAWSV.out.versions)
-    ch_drawsv_pdf = DRAWSV.out.pdf
 
      //
     // MODULE: Run SeraCare Check-Up

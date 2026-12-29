@@ -1,11 +1,11 @@
 process DRAWSV {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_medium'
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'docker://blancojmskcc/svtorm_drawsv:7.4.0':
-        'blancojmskcc/svtorm_drawsv:7.4.0' }"
+        'docker://blancojmskcc/svtorm_drawsv:7.3.5':
+        'blancojmskcc/svtorm_drawsv:7.3.5' }"
 
     input:
     tuple val(meta), 
@@ -26,7 +26,7 @@ process DRAWSV {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     def bam = "${tumour_bam}"
     """
     touch ${prefix}_DrawSV.pdf
@@ -42,17 +42,17 @@ process DRAWSV {
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        drawsv: "7.4.0"
+        drawsv: "7.3.5"
     END_VERSIONS
     """
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}_DrawSV.pdf
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        drawsv: "7.4.0"
+        drawsv: "7.3.5"
     END_VERSIONS
     """
 }

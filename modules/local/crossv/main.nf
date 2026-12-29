@@ -1,5 +1,5 @@
 process CROSSV {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_medium'
 
     conda "${moduleDir}/environment.yml"
@@ -35,7 +35,7 @@ process CROSSV {
     script:
     def bed = task.ext.bed ?: bed_file
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     ln -sf \$(basename ${delly_vcf}) ${prefix}_DELLY__SV_UNF.vcf
     ln -sf \$(basename ${gridss_vcf}) ${prefix}_GRIDSS_SV_UNF.vcf
@@ -61,7 +61,7 @@ process CROSSV {
     END_VERSIONS
     """
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}_ANNOTE_SV_INN.tsv
     touch ${prefix}_CrosSV.json
@@ -69,7 +69,6 @@ process CROSSV {
     touch ${prefix}_CrosSV.bai
     touch ${prefix}_CrosSV.log
     touch ${prefix}_CrosSV.tsv
-
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

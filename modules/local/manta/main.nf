@@ -1,5 +1,5 @@
 process MANTA {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_medium'
 
     conda "${moduleDir}/environment.yml"
@@ -26,7 +26,7 @@ process MANTA {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     def options_manta = target_bed ? "--callRegions ${target_bed}" : ""
     def config_option = config ? "--config ${config}" : ""
     """
@@ -61,7 +61,7 @@ process MANTA {
     END_VERSIONS
     """
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}.manta.unfiltered.vcf
     touch ${prefix}.manta_tumour.svLocusGraphStats.tsv

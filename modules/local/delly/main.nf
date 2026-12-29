@@ -1,5 +1,5 @@
 process DELLY {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_medium'
 
     conda "${moduleDir}/environment.yml"
@@ -25,7 +25,7 @@ process DELLY {
     script:
     def args = task.ext.args ?: ''
     def args2 = task.ext.args2 ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     def suffix = task.ext.suffix ?: "bcf"
     def exclude = exclude_bed ? "--exclude ${exclude_bed}" : ""
     def bcf_output = suffix == "bcf" ? "--outfile ${prefix}.bcf" : ""
@@ -69,7 +69,7 @@ process DELLY {
     END_VERSIONS
     """
     stub:
-    def prefix = task.ext.prefix ?: "${patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}.delly.vcf.gz
     touch ${prefix}.delly.vcf.gz.tbi

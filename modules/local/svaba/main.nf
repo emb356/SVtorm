@@ -1,5 +1,5 @@
 process SVABA {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_high'
 
     conda "${moduleDir}/environment.yml"
@@ -25,7 +25,7 @@ process SVABA {
 
     script:
     def args      = task.ext.args ?: ''
-    def prefix    = task.ext.prefix ?: "${meta.patient}"
+    def prefix    = task.ext.prefix ?: "${meta.id}"
     def bwa_index = bwa ? "cp -s ${bwa}/* ."         : ""
     """
     rm ${fasta} ${fai}

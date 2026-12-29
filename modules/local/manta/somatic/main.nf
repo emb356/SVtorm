@@ -1,5 +1,5 @@
 process MANTA_SOMATIC {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_medium'
 
     conda "${moduleDir}/environment.yml"
@@ -33,7 +33,7 @@ process MANTA_SOMATIC {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     def options_manta = target_bed ? "--callRegions $target_bed" : ""
     def config_option = config ? "--config ${config}" : ""
     """
@@ -82,7 +82,7 @@ process MANTA_SOMATIC {
     """
 
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     echo "" | gzip > ${prefix}.candidate_small_indels.vcf.gz
     touch ${prefix}.candidate_small_indels.vcf.gz.tbi

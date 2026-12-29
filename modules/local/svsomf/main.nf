@@ -1,5 +1,5 @@
 process SVSOMF {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_medium'
 
     conda "${moduleDir}/environment.yml"
@@ -22,7 +22,7 @@ process SVSOMF {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     SVsomF \\
         --pondir ${pon_dir} \\
@@ -38,7 +38,7 @@ process SVSOMF {
     END_VERSIONS
     """
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}.recall.unfiltered.vcf
 

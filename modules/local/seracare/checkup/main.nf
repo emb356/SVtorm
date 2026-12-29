@@ -1,5 +1,5 @@
 process SERACARE_CHECKUP {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_single'
 
     conda "${moduleDir}/environment.yml"
@@ -19,7 +19,7 @@ process SERACARE_CHECKUP {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     #!/bin/bash
     
@@ -76,7 +76,7 @@ process SERACARE_CHECKUP {
     END_VERSIONS
     """
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}_SeraCareCheckUpReport.txt
 

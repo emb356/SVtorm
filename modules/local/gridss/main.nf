@@ -1,5 +1,5 @@
 process GRIDSS {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_high'
 
     conda "${moduleDir}/environment.yml"
@@ -25,7 +25,7 @@ process GRIDSS {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     def VERSION = '2.13.2'
     def bwa = bwa_index ? "cp -s ${bwa_index}/* ." : ""
     """
@@ -78,7 +78,7 @@ process GRIDSS {
     END_VERSIONS
     """
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     def VERSION = '2.13.2'
     """
     touch ${prefix}.gridss.unfiltered.vcf

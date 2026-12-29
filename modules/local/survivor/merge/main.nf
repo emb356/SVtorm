@@ -1,5 +1,5 @@
 process SURVIVOR_MERGE {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_low'
 
     conda "${moduleDir}/environment.yml"
@@ -30,7 +30,7 @@ process SURVIVOR_MERGE {
     task.ext.when == null || task.ext.when
 
     script:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     echo delly.vcf  >> VCFs_List.txt
     echo gridss.vcf >> VCFs_List.txt
@@ -67,7 +67,7 @@ process SURVIVOR_MERGE {
     END_VERSIONS
     """
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}.survivor_sv_sup.vcf
     touch ${prefix}.survivor_sv_sup.bed

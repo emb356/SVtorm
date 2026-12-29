@@ -1,5 +1,5 @@
 process SURVIVOR_FILTER {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_low'
 
     conda "${moduleDir}/environment.yml"
@@ -31,7 +31,7 @@ process SURVIVOR_FILTER {
 
 
     script:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     awk 'BEGIN {FS=OFS="\\t"} {for (i=1; i<=NF; i++) if (i != 11) printf "%s%s", \$i, (i==NF || i==10 ? "\\n" : OFS)}' delly.vcf > ${prefix}_DELLY__SV_FIL.vcf
     awk 'BEGIN {FS=OFS="\\t"} {for (i=1; i<=NF; i++) if (i != 10) printf "%s%s", \$i, (i == NF ? "\\n" : OFS)}' svaba.vcf > ${prefix}_SVABA__SV_FIL.vcf
@@ -113,7 +113,7 @@ process SURVIVOR_FILTER {
     END_VERSIONS
     """
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}_ANNOTE_SV_INN.tsv
     touch ${prefix}_SURVOR_SV_FIL.tsv

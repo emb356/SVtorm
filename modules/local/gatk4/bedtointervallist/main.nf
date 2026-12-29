@@ -1,5 +1,5 @@
 process GATK4_BEDTOINTERVALLIST {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_single'
 
     conda "${moduleDir}/environment.yml"
@@ -20,7 +20,7 @@ process GATK4_BEDTOINTERVALLIST {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
 
     def avail_mem = 3072
     if (!task.memory) {
@@ -46,7 +46,7 @@ process GATK4_BEDTOINTERVALLIST {
     """
 
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}.interval_list
 

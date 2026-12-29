@@ -1,5 +1,5 @@
 process IANNOTATESV {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_single'
 
     conda "${moduleDir}/environment.yml"
@@ -25,7 +25,7 @@ process IANNOTATESV {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     def ref = (refVersion == "GRCh37" || refVersion == "HG19VS") ? "hg19" : 
               (refVersion == "GRCh38") ? "hg38" : "" 
     def key_genes = file("${params.target_genes}").text
@@ -96,10 +96,10 @@ process IANNOTATESV {
       print \"x_value: \" x_value, \"y_value: \" y_value, \"z_value: \" z_value, \"w_value: \" w_value;
       print \"Matches pattern? y_value: \" (y_value ~ pattern), \"z_value: \" (z_value ~ pattern);
 
-      if (((y_value ~ key || z_value ~ key) && w_value > qual) || (v_value ~ "00000" && x_value <= threshold)) {
+      if (((y_value ~ key || z_value ~ key) && w_value > qual) || ((v_value ~ "00000" || \$0 ~ "\tMatched to CrosSV query\t") && x_value <= threshold)) {
         print \"Line \" NR \" passed the filter.\";
         print ID_col\"\t\"\"KeyGene\"\"\t\"\$0 >> \"'\$output_file'\"
-    } else if ((x_value > threshold && (y_value ~ pattern || z_value ~ pattern) && w_value > qual) || (v_value ~ "00000" && x_value <= threshold)) {
+    } else if ((x_value > threshold && (y_value ~ pattern || z_value ~ pattern) && w_value > qual) || ((v_value ~ "00000" || \$0 ~ "\tMatched to CrosSV query\t") && x_value <= threshold)) {
         print \"Line \" NR \" passed the filter.\";
         print ID_col\"\t\\t\"\$0 >> \"'\$output_file'\"
 
@@ -117,7 +117,7 @@ process IANNOTATESV {
     """
     stub:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}_SOMTIC_SV_OUT.tsv
     touch ${prefix}_SOMTIC_SV_ANN.tsv

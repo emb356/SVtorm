@@ -1,5 +1,5 @@
 process SURVIVOR_STATS {
-    tag "$meta.patient"
+    tag "$meta.id"
     label 'process_single'
 
     conda "${moduleDir}/environment.yml"
@@ -22,7 +22,7 @@ process SURVIVOR_STATS {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
     def is_compressed = vcf.getName().endsWith(".gz") ? true : false
     vcf_name = vcf.getName().replace(".gz", "")
 
@@ -48,7 +48,7 @@ process SURVIVOR_STATS {
     """
 
     stub:
-    def prefix = task.ext.prefix ?: "${meta.patient}"
+    def prefix = task.ext.prefix ?: "${meta.id}"
 
     """
     touch ${prefix}.stats
